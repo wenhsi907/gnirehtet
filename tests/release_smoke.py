@@ -51,7 +51,7 @@ case "$*" in
 esac
 """)
     adb.chmod(0o755)
-    env = dict(os.environ, ADB=str(adb), EVENTS=str(log), CLIENT_CODE="11")
+    env = dict(os.environ, ADB=str(adb), EVENTS=str(log), CLIENT_CODE="12")
     env.pop("GNIREHTET_APK", None)
 
     def run(*args, success=True):
@@ -73,7 +73,7 @@ esac
     assert not log.read_text()
     run("start")
     assert "install -r" not in log.read_text()
-    env["CLIENT_CODE"] = "10"
+    env["CLIENT_CODE"] = "11"
     log.write_text("")
     assert "GNIREHTET_APK" in run("start", success=False)
     assert "reverse" not in log.read_text() and "install -r" not in log.read_text()
@@ -81,8 +81,15 @@ esac
     run("start")
     assert "install -r " + str(bundle / "gnirehtet.apk") in log.read_text()
     assert "stopOnDisconnect" not in log.read_text()
-    env["CLIENT_CODE"] = "11"
+    assert "inheritNetwork" not in log.read_text()
+    env["CLIENT_CODE"] = "12"
     run("stop", "--stop-on-disconnect", success=False)
+    run("stop", "--inherit-network", success=False)
+    run("start", "--inherit-network", "--inherit-network", success=False)
+    log.write_text("")
+    run("start", "--inherit-network")
+    assert log.read_text().count("--ez inheritNetwork true") == 1
+    assert "stopOnDisconnect" not in log.read_text()
     log.write_text("")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -91,7 +98,8 @@ esac
         for cmd in ("run", "autorun", "relay"):
             assert "-p" in run(cmd, "-p", port, success=False)
         assert not log.read_text()
-    options = ["run", "-p", port, "-d", "1.1.1.1", "-r", "10.0.0.0/8", "--stop-on-disconnect"]
+    options = ["run", "-p", port, "-d", "1.1.1.1", "-r", "10.0.0.0/8",
+               "--stop-on-disconnect", "--inherit-network"]
     proc = subprocess.Popen([str(link), *options], cwd=work, env=env)
     try:
         with accept(server) as conn:
@@ -114,7 +122,12 @@ esac
             calls = log.read_text()
             assert "-s other" not in calls, calls
             assert calls.count("-s target reverse localabstract:gnirehtet tcp:" + port) == 3, calls
-            assert calls.count("--esa dnsServers 1.1.1.1 --esa routes 10.0.0.0/8 --ez stopOnDisconnect true") == 3, calls
+            starts = [line for line in calls.splitlines() if ".START " in line]
+            assert len(starts) == 3, starts
+            for line in starts:
+                assert "--esa dnsServers 1.1.1.1 --esa routes 10.0.0.0/8" in line
+                assert line.count("--ez inheritNetwork true") == 1, line
+                assert line.count("--ez stopOnDisconnect true") == 1, line
             assert calls.count("-s target shell am start -a com.genymobile.gnirehtet.STOP ") == 1, calls
     finally:
         if proc.poll() is None:

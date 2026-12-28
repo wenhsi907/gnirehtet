@@ -39,7 +39,7 @@ const TAG: &str = "Main";
 const CLIENT_PACKAGE: &str = "com.github.wenhsi907.gnirehtet";
 const CLIENT_ACTIVITY: &str =
     "com.github.wenhsi907.gnirehtet/com.genymobile.gnirehtet.GnirehtetActivity";
-const REQUIRED_APK_VERSION_CODE: &str = "11";
+const REQUIRED_APK_VERSION_CODE: &str = "12";
 
 #[inline]
 fn get_adb_path() -> String {
@@ -172,6 +172,7 @@ impl Command for RunCommand {
             | cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_INHERIT_NETWORK
             | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
@@ -197,6 +198,7 @@ impl Command for AutorunCommand {
         cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_INHERIT_NETWORK
             | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
@@ -221,6 +223,7 @@ impl Command for StartCommand {
             | cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_INHERIT_NETWORK
             | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
@@ -253,6 +256,7 @@ impl Command for AutostartCommand {
         cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_INHERIT_NETWORK
             | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
@@ -298,6 +302,7 @@ impl Command for RestartCommand {
             | cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_INHERIT_NETWORK
             | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
@@ -472,6 +477,9 @@ fn cmd_start(
     if let Some(routes) = args.routes() {
         adb_args.append(&mut vec!["--esa", "routes", routes]);
     }
+    if args.inherit_network {
+        adb_args.extend_from_slice(&["--ez", "inheritNetwork", "true"]);
+    }
     if args.stop_on_disconnect {
         adb_args.extend_from_slice(&["--ez", "stopOnDisconnect", "true"]);
     }
@@ -632,9 +640,15 @@ fn append_command_usage(msg: &mut String, command: &dyn Command) {
     if accepted_parameters & cli_args::PARAM_STOP_ON_DISCONNECT != 0 {
         msg.push_str(" [--stop-on-disconnect]");
     }
+    if accepted_parameters & cli_args::PARAM_INHERIT_NETWORK != 0 {
+        msg.push_str(" [--inherit-network]");
+    }
     msg.push('\n');
     if accepted_parameters & cli_args::PARAM_STOP_ON_DISCONNECT != 0 {
         msg.push_str("      --stop-on-disconnect releases the VPN after 12 seconds offline.\n");
+    }
+    if accepted_parameters & cli_args::PARAM_INHERIT_NETWORK != 0 {
+        msg.push_str("      --inherit-network follows default network metering on Android 10+.\n");
     }
     for desc_line in command.description().split('\n') {
         msg.push_str("      ");

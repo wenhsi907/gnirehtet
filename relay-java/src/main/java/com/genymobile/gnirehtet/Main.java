@@ -37,7 +37,7 @@ public final class Main {
     private static final String NL = System.lineSeparator();
     private static final String CLIENT_PACKAGE = "com.github.wenhsi907.gnirehtet";
     private static final String CLIENT_ACTIVITY = CLIENT_PACKAGE + "/com.genymobile.gnirehtet.GnirehtetActivity";
-    private static final String REQUIRED_APK_VERSION_CODE = "11";
+    private static final String REQUIRED_APK_VERSION_CODE = "12";
 
     private Main() {
         // not instantiable
@@ -103,6 +103,7 @@ public final class Main {
         },
         RUN("run", CommandLineArguments.PARAM_SERIAL | CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES
                 | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_INHERIT_NETWORK
                 | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
@@ -119,6 +120,7 @@ public final class Main {
             }
         },
         AUTORUN("autorun", CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_INHERIT_NETWORK
                 | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
@@ -134,6 +136,7 @@ public final class Main {
         },
         START("start", CommandLineArguments.PARAM_SERIAL | CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES
                 | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_INHERIT_NETWORK
                 | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
@@ -157,6 +160,7 @@ public final class Main {
             }
         },
         AUTOSTART("autostart", CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_INHERIT_NETWORK
                 | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
@@ -186,6 +190,7 @@ public final class Main {
         },
         RESTART("restart", CommandLineArguments.PARAM_SERIAL | CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES
                 | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_INHERIT_NETWORK
                 | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
@@ -337,6 +342,9 @@ public final class Main {
         if (routes != null) {
             Collections.addAll(cmd, "--esa", "routes", routes);
         }
+        if (args.shouldInheritNetwork()) {
+            Collections.addAll(cmd, "--ez", "inheritNetwork", "true");
+        }
         if (args.shouldStopOnDisconnect()) {
             Collections.addAll(cmd, "--ez", "stopOnDisconnect", "true");
         }
@@ -461,8 +469,17 @@ public final class Main {
             builder.append(" [-r ROUTE[,ROUTE2,...]]");
         }
         if ((command.acceptedParameters & CommandLineArguments.PARAM_STOP_ON_DISCONNECT) != 0) {
-            builder.append(" [--stop-on-disconnect]").append(NL);
+            builder.append(" [--stop-on-disconnect]");
+        }
+        if ((command.acceptedParameters & CommandLineArguments.PARAM_INHERIT_NETWORK) != 0) {
+            builder.append(" [--inherit-network]");
+        }
+        if ((command.acceptedParameters & CommandLineArguments.PARAM_STOP_ON_DISCONNECT) != 0) {
+            builder.append(NL);
             builder.append("      --stop-on-disconnect releases the VPN after 12 seconds offline.");
+        }
+        if ((command.acceptedParameters & CommandLineArguments.PARAM_INHERIT_NETWORK) != 0) {
+            builder.append(NL).append("      --inherit-network follows default network metering on Android 10+.");
         }
         builder.append(NL);
         String[] descLines = command.getDescription().split("\n");

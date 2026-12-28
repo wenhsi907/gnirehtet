@@ -21,11 +21,13 @@ pub const PARAM_ROUTES: u8 = 1 << 2;
 pub const PARAM_PORT: u8 = 1 << 3;
 
 pub const PARAM_STOP_ON_DISCONNECT: u8 = 1 << 4;
+pub const PARAM_INHERIT_NETWORK: u8 = 1 << 5;
 
 pub const DEFAULT_PORT: u16 = 31416;
 
 #[derive(Clone)]
 pub struct CommandLineArguments {
+    pub inherit_network: bool,
     pub stop_on_disconnect: bool,
     serial: Option<String>,
     dns_servers: Option<String>,
@@ -36,6 +38,7 @@ pub struct CommandLineArguments {
 impl CommandLineArguments {
     // simple String as errors is sufficient, we never need to inspect them
     pub fn parse<S: Into<String>>(accepted_parameters: u8, args: Vec<S>) -> Result<Self, String> {
+        let mut inherit_network = false;
         let mut stop_on_disconnect = false;
         let mut serial = None;
         let mut dns_servers = None;
@@ -45,7 +48,12 @@ impl CommandLineArguments {
         let mut iter = args.into_iter();
         while let Some(arg) = iter.next() {
             let arg = arg.into();
-            if arg == "--stop-on-disconnect" {
+            if arg == "--inherit-network" {
+                if accepted_parameters & PARAM_INHERIT_NETWORK == 0 || inherit_network {
+                    return Err(String::from("Unexpected or duplicate --inherit-network"));
+                }
+                inherit_network = true;
+            } else if arg == "--stop-on-disconnect" {
                 if accepted_parameters & PARAM_STOP_ON_DISCONNECT == 0 || stop_on_disconnect {
                     return Err(String::from("Unexpected or duplicate --stop-on-disconnect"));
                 }
@@ -93,6 +101,7 @@ impl CommandLineArguments {
             port = DEFAULT_PORT;
         }
         Ok(Self {
+            inherit_network,
             stop_on_disconnect,
             serial,
             dns_servers,
@@ -135,6 +144,20 @@ mod tests {
         );
         let args = CommandLineArguments::parse(mask, vec![flag, "abc"]).unwrap();
         assert!(args.stop_on_disconnect);
+        assert_eq!(args.serial(), Some("abc"));
+        assert!(CommandLineArguments::parse(mask, vec![flag, flag]).is_err());
+        assert!(CommandLineArguments::parse(ACCEPT_ALL, vec![flag]).is_err());
+    }
+
+    #[test]
+    fn inherit_network_is_explicit_and_independent() {
+        let mask = ACCEPT_ALL | PARAM_INHERIT_NETWORK | PARAM_STOP_ON_DISCONNECT;
+        let flag = "--inherit-network";
+        let normal = CommandLineArguments::parse(mask, vec!["--stop-on-disconnect"]).unwrap();
+        assert!(!normal.inherit_network);
+        let args = CommandLineArguments::parse(mask, vec!["abc", flag]).unwrap();
+        assert!(args.inherit_network);
+        assert!(!args.stop_on_disconnect);
         assert_eq!(args.serial(), Some("abc"));
         assert!(CommandLineArguments::parse(mask, vec![flag, flag]).is_err());
         assert!(CommandLineArguments::parse(ACCEPT_ALL, vec![flag]).is_err());

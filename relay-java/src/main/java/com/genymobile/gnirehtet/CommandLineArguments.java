@@ -29,9 +29,11 @@ public class CommandLineArguments {
     public static final int PARAM_PORT = 1 << 3;
 
     public static final int PARAM_STOP_ON_DISCONNECT = 1 << 4;
+    public static final int PARAM_INHERIT_NETWORK = 1 << 5;
 
     public static final int DEFAULT_PORT = 31416;
 
+    private boolean inheritNetwork;
     private boolean stopOnDisconnect;
     private int port;
     private String serial;
@@ -42,7 +44,12 @@ public class CommandLineArguments {
         CommandLineArguments arguments = new CommandLineArguments();
         for (int i = 0; i < args.length; ++i) {
             String arg = args[i];
-            if ("--stop-on-disconnect".equals(arg)) {
+            if ("--inherit-network".equals(arg)) {
+                if ((acceptedParameters & PARAM_INHERIT_NETWORK) == 0 || arguments.inheritNetwork) {
+                    throw new IllegalArgumentException("Unexpected or duplicate --inherit-network");
+                }
+                arguments.inheritNetwork = true;
+            } else if ("--stop-on-disconnect".equals(arg)) {
                 if ((acceptedParameters & PARAM_STOP_ON_DISCONNECT) == 0 || arguments.stopOnDisconnect) {
                     throw new IllegalArgumentException("Unexpected or duplicate --stop-on-disconnect");
                 }
@@ -99,6 +106,10 @@ public class CommandLineArguments {
 
     public String getRoutes() {
         return routes;
+    }
+
+    public boolean shouldInheritNetwork() {
+        return inheritNetwork;
     }
 
     public boolean shouldStopOnDisconnect() {

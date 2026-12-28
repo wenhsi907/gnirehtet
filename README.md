@@ -1,9 +1,10 @@
-# Gnirehtet 2.5.3 · wenhsi907 fork
+# Gnirehtet 2.5.4 · wenhsi907 fork
 
 This independent fork of [Genymobile/gnirehtet](https://github.com/Genymobile/gnirehtet)
-builds on upstream v2.5.1. Version 2.5.3 improves USB reconnection, duplicate
-launch behavior and APK discovery on the Rust and Java relays. It retains the
-[Android network mode](https://github.com/Genymobile/gnirehtet/pull/615) and
+builds on upstream v2.5.1. Version 2.5.4 adds `--inherit-network` to both
+launchers so the [Android network mode](https://github.com/Genymobile/gnirehtet/pull/615)
+survives a USB reconnect that restarts the VPN. It retains the USB recovery
+and APK lookup improvements from v2.5.3 and the
 [macOS socket cleanup](https://github.com/Genymobile/gnirehtet/pull/616) from v2.5.2.
 
 [Download this fork](https://github.com/wenhsi907/gnirehtet/releases/latest)
@@ -76,7 +77,7 @@ Make sure you [enabled adb debugging][enable-adb] on your device(s).
 
 ## Get the app
 
-Download an archive from the [v2.5.3 release][latest]. Both include the same signed
+Download an archive from the [v2.5.4 release][latest]. Both include the same signed
 Android client and require `adb` on your PATH.
 
 - [macOS on Apple Silicon][mac] — native Rust relay, ad hoc signed, without Apple notarization.
@@ -85,15 +86,15 @@ Android client and require `adb` on your PATH.
 - [SHA-256 checksums][sums] — from the download directory, run
   `grep " <filename>$" SHA256SUMS.txt | shasum -a 256 -c -` with your archive name.
 
-[latest]: https://github.com/wenhsi907/gnirehtet/releases/tag/v2.5.3
-[mac]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.3/gnirehtet-rust-macos-arm64-v2.5.3.zip
-[java]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.3/gnirehtet-java-v2.5.3.zip
-[apk]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.3/gnirehtet-v2.5.3.apk
-[sums]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.3/SHA256SUMS.txt
+[latest]: https://github.com/wenhsi907/gnirehtet/releases/tag/v2.5.4
+[mac]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.4/gnirehtet-rust-macos-arm64-v2.5.4.zip
+[java]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.4/gnirehtet-java-v2.5.4.zip
+[apk]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.4/gnirehtet-v2.5.4.apk
+[sums]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.4/SHA256SUMS.txt
 
 Extract the full archive. You can run the launcher from a different directory.
-It looks for \`gnirehtet.apk\` beside the executable or JAR. Set \`GNIREHTET_APK\`
-to override the path. If the correct client is installed, \`start\` skips this lookup.
+It looks for `gnirehtet.apk` beside the executable or JAR. Set `GNIREHTET_APK`
+to override the path. If the correct client is installed, `start` skips this lookup.
 Use the bundled client and relay together. The upstream Homebrew package targets a
 different Android app.
 
@@ -115,14 +116,29 @@ If you want to activate reverse tethering for exactly one device, just execute:
 
     ./gnirehtet run
 
-While \`run\` is open, plugging the same device back in restores the tunnel
+While `run` is open, plugging the same device back in restores the tunnel
 and starts the client with the same options. When several devices are attached,
-use \`./gnirehtet run SERIAL\`. The monitor watches the local ADB server on port
+use `./gnirehtet run SERIAL`. The monitor watches the local ADB server on port
 5037. Press _Ctrl+C_ to stop the selected client and relay.
 
-If the relay port is busy, \`run\` and \`autorun\` exit before changing any phone.
-Use \`./gnirehtet start\` to connect to a known running relay or
-\`./gnirehtet run -p 31417\` to use another port.
+If the relay port is busy, `run` and `autorun` exit before changing any phone.
+Use `./gnirehtet start` to connect to a known running relay or
+`./gnirehtet run -p 31417` to use another port.
+
+### Keep network metering across reconnects
+
+On Android 10 or later, use `--inherit-network` to follow the phone's default
+network. For example, apps waiting for unmetered access can continue using
+an unmetered Wi-Fi connection after the VPN restarts. Metered connections
+remain metered. The option is off by default.
+
+    ./gnirehtet run --inherit-network --stop-on-disconnect
+
+The two options work independently. Both launchers send the selected options
+on every start, including USB reconnects and ADB server restarts. If you used
+a manual `--ez inheritNetwork true` intent, add `--inherit-network` to the
+launcher command as well. Stop the previous session before changing options.
+The phone does not save these choices for future launcher sessions.
 
 ### Optional stop on disconnect
 
@@ -134,10 +150,10 @@ a relay connection, including initial connection failure. Reconnecting within
 the grace period cancels the timer. Once the VPN stops, traffic can resume
 over the phone's own Wi-Fi or mobile data, which may incur charges.
 
-The flag also works with \`start\`, \`restart\`, \`autorun\` and \`autostart\`.
-Use \`restart\` to change the mode of a running client. For manual Android
-intents, append \`--ez stopOnDisconnect true\` to the START command.
-This is independent of \`--ez inheritNetwork true\`.
+Both flags also work with `start`, `restart`, `autorun` and `autostart`.
+Use `restart` to change the mode of a running client. For manual Android
+intents, append `--ez stopOnDisconnect true` to the START command.
+This is independent of `--ez inheritNetwork true`.
 
 
 On Windows, for convenience, you can double-click on `gnirehtet-run.cmd`
@@ -257,7 +273,7 @@ Read the [developers page].
 
 To exercise both extracted release bundles on an isolated Unix test machine
 with Java 8+, Python 3 and port 5037 free, run
-\`python3 tests/release_smoke.py /path/to/gnirehtet-rust-macos-arm64 /path/to/gnirehtet-java\`.
+`python3 tests/release_smoke.py /path/to/gnirehtet-rust-macos-arm64 /path/to/gnirehtet-java`.
 The test uses a mock ADB executable and a loopback device monitor. It requires no phone.
 
 Thanks to the contributors of upstream [#392](https://github.com/Genymobile/gnirehtet/pull/392),

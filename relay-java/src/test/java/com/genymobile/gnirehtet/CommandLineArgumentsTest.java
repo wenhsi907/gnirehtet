@@ -39,6 +39,26 @@ public class CommandLineArgumentsTest {
     }
 
     @Test
+    public void testInheritNetworkIsExplicitAndIndependent() {
+        int mask = ACCEPT_ALL | CommandLineArguments.PARAM_INHERIT_NETWORK | CommandLineArguments.PARAM_STOP_ON_DISCONNECT;
+        Assert.assertFalse(CommandLineArguments.parse(mask, "--stop-on-disconnect").shouldInheritNetwork());
+        CommandLineArguments args = CommandLineArguments.parse(mask, "abc", "--inherit-network");
+        Assert.assertTrue(args.shouldInheritNetwork());
+        Assert.assertFalse(args.shouldStopOnDisconnect());
+        Assert.assertEquals("abc", args.getSerial());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testDuplicateInheritNetwork() {
+        CommandLineArguments.parse(CommandLineArguments.PARAM_INHERIT_NETWORK, "--inherit-network", "--inherit-network");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testUnsupportedInheritNetwork() {
+        CommandLineArguments.parse(ACCEPT_ALL, "--inherit-network");
+    }
+
+    @Test
     public void testNoArgs() {
         CommandLineArguments args = CommandLineArguments.parse(ACCEPT_ALL);
         Assert.assertNull(args.getSerial());
