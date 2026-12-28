@@ -32,7 +32,9 @@ import java.util.regex.Pattern;
 public final class Main {
     private static final String TAG = "Gnirehtet";
     private static final String NL = System.lineSeparator();
-    private static final String REQUIRED_APK_VERSION_CODE = "9";
+    private static final String CLIENT_PACKAGE = "com.github.wenhsi907.gnirehtet";
+    private static final String CLIENT_ACTIVITY = CLIENT_PACKAGE + "/com.genymobile.gnirehtet.GnirehtetActivity";
+    private static final String REQUIRED_APK_VERSION_CODE = "10";
 
     private Main() {
         // not instantiable
@@ -223,7 +225,7 @@ public final class Main {
 
     private static void cmdUninstall(String serial) throws InterruptedException, IOException, CommandExecutionException {
         Log.i(TAG, "Uninstalling gnirehtet client...");
-        execAdb(serial, "uninstall", "com.genymobile.gnirehtet");
+        execAdb(serial, "uninstall", CLIENT_PACKAGE);
     }
 
     private static void cmdReinstall(String serial) throws InterruptedException, IOException, CommandExecutionException {
@@ -273,7 +275,7 @@ public final class Main {
 
         List<String> cmd = new ArrayList<>();
         Collections.addAll(cmd, "shell", "am", "start", "-a", "com.genymobile.gnirehtet.START", "-n",
-                "com.genymobile.gnirehtet/.GnirehtetActivity");
+                CLIENT_ACTIVITY);
         if (dnsServers != null) {
             Collections.addAll(cmd, "--esa", "dnsServers", dnsServers);
         }
@@ -293,7 +295,7 @@ public final class Main {
     private static void cmdStop(String serial) throws InterruptedException, IOException, CommandExecutionException {
         Log.i(TAG, "Stopping client...");
         execAdb(serial, "shell", "am", "start", "-a", "com.genymobile.gnirehtet.STOP", "-n",
-                "com.genymobile.gnirehtet/.GnirehtetActivity");
+                CLIENT_ACTIVITY);
     }
 
     private static void cmdRestart(String serial, String dnsServers, String routes, int port) throws InterruptedException, IOException,
@@ -354,7 +356,7 @@ public final class Main {
 
     private static boolean mustInstallClient(String serial) throws InterruptedException, IOException, CommandExecutionException {
         Log.i(TAG, "Checking gnirehtet client...");
-        List<String> command = createAdbCommand(serial, "shell", "dumpsys", "package", "com.genymobile.gnirehtet");
+        List<String> command = createAdbCommand(serial, "shell", "dumpsys", "package", CLIENT_PACKAGE);
         Log.d(TAG, "Execute: " + command);
         Process process = new ProcessBuilder(command).start();
         try {

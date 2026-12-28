@@ -1,4 +1,15 @@
-# Gnirehtet (v2.5.1)
+# Gnirehtet 2.5.2 · wenhsi907 fork
+
+This independent fork of [Genymobile/gnirehtet](https://github.com/Genymobile/gnirehtet)
+combines two fixes based on upstream v2.5.1.
+
+- [Android 10+](https://github.com/Genymobile/gnirehtet/pull/615) can optionally
+  inherit the default network's capabilities. See [manual setup](#run-manually)
+  for the `inheritNetwork` option. It is off by default.
+- [The macOS Rust relay](https://github.com/Genymobile/gnirehtet/pull/616) releases
+  closed TCP sockets so long sessions can keep opening new connections and DNS routes.
+
+[Download this fork](https://github.com/wenhsi907/gnirehtet/releases/latest)
 
 This project provides **reverse tethering** over `adb` for Android: it
 allows devices to use the internet connection of the computer they are plugged
@@ -13,8 +24,7 @@ support [IPv6] (yet?).
 [IPv4]: https://en.wikipedia.org/wiki/IPv4
 [IPv6]: https://en.wikipedia.org/wiki/IPv6
 
-_**This project is not actively maintained anymore, only major blockers (like
-build issues) are fixed. It should still work, though.**_
+Upstream limits maintenance to major blockers. This fork publishes its own builds.
 
 
 ## Flavors
@@ -69,61 +79,29 @@ Make sure you [enabled adb debugging][enable-adb] on your device(s).
 
 ## Get the app
 
-### Homebrew
+Download an archive from the [v2.5.2 release][latest]. Both include the same signed
+Android client and require `adb` on your PATH.
 
-If you use [Homebrew](https://brew.sh/), getting up and running is very quick.
-To install the Rust version:
+- [macOS on Apple Silicon][mac] — native Rust relay, ad hoc signed, without Apple notarization.
+- [Java 8+][java] — portable relay for Windows, Linux and macOS, including Intel Macs.
+- [Android APK][apk] — for manual installation only. The phone still needs a desktop relay.
+- [SHA-256 checksums][sums] — from the download directory, run
+  `grep " <filename>$" SHA256SUMS.txt | shasum -a 256 -c -` with your archive name.
 
-```
-brew install gnirehtet
-```
+[latest]: https://github.com/wenhsi907/gnirehtet/releases/tag/v2.5.2
+[mac]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.2/gnirehtet-rust-macos-arm64-v2.5.2.zip
+[java]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.2/gnirehtet-java-v2.5.2.zip
+[apk]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.2/gnirehtet-v2.5.2.apk
+[sums]: https://github.com/wenhsi907/gnirehtet/releases/download/v2.5.2/SHA256SUMS.txt
 
-### Download
+Extract the archive and run the commands from inside its directory. Use the
+bundled client and relay together. The upstream Homebrew package targets a
+different Android app.
 
-Download the [latest release][latest] in the flavor you want.
-
-[latest]: https://github.com/Genymobile/gnirehtet/releases/latest
-
-
-#### Rust
-
- - **Linux:** [`gnirehtet-rust-linux64-v2.5.1.zip`][direct-rust-linux64]  
-   (SHA-256: _dee55499ca4fef00ce2559c767d2d8130163736d43fdbce753e923e75309c275_)
- - **Windows:** [`gnirehtet-rust-win64-v2.5.1.zip`][direct-rust-win64]  
-   (SHA-256: _7f5b1063e7895182aa60def1437e50363c3758144088dcd079037bb7c3c46a1c_)
- - **MacOS:** [`gnirehtet-rust-macos64-v2.2.1.zip`][direct-rust-macos64]
-   _(old release)_  
-   (SHA-256: _902103e6497f995e1e9b92421be212559950cca4a8b557e1f0403769aee06fc8_)
-
-[direct-rust-linux64]: https://github.com/Genymobile/gnirehtet/releases/download/v2.5.1/gnirehtet-rust-linux64-v2.5.1.zip
-[direct-rust-win64]: https://github.com/Genymobile/gnirehtet/releases/download/v2.5.1/gnirehtet-rust-win64-v2.5.1.zip
-[direct-rust-macos64]: https://github.com/Genymobile/gnirehtet/releases/download/v2.2.1/gnirehtet-rust-macos64-v2.2.1.zip
-
-Then extract it.
-
-The Linux and MacOS archives contain:
- - `gnirehtet.apk`
- - `gnirehtet`
-
-The Windows archive contains:
- - `gnirehtet.apk`
- - `gnirehtet.exe`
- - `gnirehtet-run.cmd`
-
-
-#### Java
-
- - **All platforms:** [`gnirehtet-java-v2.5.1.zip`][direct-java]  
-   (SHA-256: _816748078fa6a304600a294a13338a06ac778bcc0e57b62d88328c7968ad2d3a_)
-
-[direct-java]: https://github.com/Genymobile/gnirehtet/releases/download/v2.5.1/gnirehtet-java-v2.5.1.zip
-
-Then extract it. The archive contains:
- - `gnirehtet.apk`
- - `gnirehtet.jar`
- - `gnirehtet`
- - `gnirehtet.cmd`
- - `gnirehtet-run.cmd`
+The fork uses its own signing key and package ID `com.github.wenhsi907.gnirehtet`.
+It can coexist with the upstream installation. Stop any active Gnirehtet
+session before switching, since the clients share an ADB tunnel and only one
+VPN can be active per Android user. First launch requires VPN approval.
 
 
 ## Run (simple)
@@ -207,15 +185,16 @@ To start a client:
 
     adb reverse localabstract:gnirehtet tcp:31416
     adb shell am start -a com.genymobile.gnirehtet.START \
-        -n com.genymobile.gnirehtet/.GnirehtetActivity
+        -n com.github.wenhsi907.gnirehtet/com.genymobile.gnirehtet.GnirehtetActivity
 
 On Android 10 or later, if the device has a connected, unmetered default network
 (e.g. Wi-Fi) but apps remain stuck waiting for downloads over Gnirehtet, you can
 opt in to inheriting that network's capabilities instead of declaring the VPN as
 its own underlying network:
 
+    adb reverse localabstract:gnirehtet tcp:31416
     adb shell am start -a com.genymobile.gnirehtet.START \
-        -n com.genymobile.gnirehtet/.GnirehtetActivity \
+        -n com.github.wenhsi907.gnirehtet/com.genymobile.gnirehtet.GnirehtetActivity \
         --ez inheritNetwork true
 
 Stop an already running client before starting it with a different mode.
@@ -225,7 +204,7 @@ devices with no connected default network; some apps use legacy connectivity API
 To stop a client:
 
     adb shell am start -a com.genymobile.gnirehtet.STOP \
-        -n com.genymobile.gnirehtet/.GnirehtetActivity
+        -n com.github.wenhsi907.gnirehtet/com.genymobile.gnirehtet.GnirehtetActivity
 
 
 ## Environment variables
