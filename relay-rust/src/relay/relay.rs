@@ -31,26 +31,25 @@ const TAG: &str = "Relay";
 const CLEANING_INTERVAL_SECONDS: i64 = 60;
 
 pub struct Relay {
-    port: u16,
+    selector: Selector,
+    tunnel_server: Rc<RefCell<TunnelServer>>,
 }
 
 impl Relay {
-    pub fn new(port: u16) -> Self {
-        Self { port }
-    }
-
-    pub fn run(&self) -> io::Result<()> {
-        let mut selector = Selector::create().unwrap();
-        let tunnel_server = TunnelServer::create(self.port, &mut selector)?;
+    // Own the listening socket before issuing any device commands.
+    pub fn bind(port: u16) -> io::Result<Self> {
+        let mut selector = Selector::create()?;
+        let tunnel_server = TunnelServer::create(port, &mut selector)?;
         info!(target: TAG, "Relay server started");
-        self.poll_loop(&mut selector, &tunnel_server)
+        Ok(Self {
+            selector,
+            tunnel_server,
+        })
     }
 
-    fn poll_loop(
-        &self,
-        selector: &mut Selector,
-        tunnel_server: &Rc<RefCell<TunnelServer>>,
-    ) -> io::Result<()> {
+    pub fn run(&mut self) -> io::Result<()> {
+        let selector = &mut self.selector;
+        let tunnel_server = &self.tunnel_server;
         let mut events = Events::with_capacity(1024);
         // no connection may expire before the UDP idle timeout delay
         let mut next_cleaning_deadline = Local::now().timestamp() + IDLE_TIMEOUT_SECONDS as i64;

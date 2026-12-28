@@ -17,9 +17,9 @@
 mod relay;
 pub use crate::relay::byte_buffer;
 
-use crate::relay::Relay;
+pub use crate::relay::Relay;
 use std::io;
 
 pub fn relay(port: u16) -> io::Result<()> {
-    Relay::new(port).run()
+    Relay::bind(port)?.run()
 }

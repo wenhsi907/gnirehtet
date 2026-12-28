@@ -57,12 +57,19 @@ impl AdbMonitor {
         }
     }
 
+    pub fn mark_connected(&mut self, serial: &str) {
+        self.connected_devices.push(serial.to_owned());
+    }
+
     pub fn monitor(&mut self) {
         loop {
             if let Err(err) = self.track_devices() {
                 error!(target: TAG, "Failed to monitor adb devices: {}", err);
-                Self::repair_adb_daemon();
             }
+            // A restarted daemon loses reverse mappings, even for the same serial.
+            self.connected_devices.clear();
+            self.buf = ByteBuffer::new(Self::BUFFER_SIZE);
+            Self::repair_adb_daemon();
         }
     }
 
@@ -85,7 +92,7 @@ impl AdbMonitor {
 
     fn consume_okay(&mut self, stream: &mut TcpStream) -> io::Result<bool> {
         while self.buf.peek().len() < 4 {
-            self.buf.read_from(stream)?;
+            self.fill_buffer_from(stream)?;
         }
         let ok = b"OKAY" == &self.buf.peek()[0..4];
         self.buf.consume(4);
@@ -207,7 +214,7 @@ impl AdbMonitor {
 
     fn start_adb_daemon() -> bool {
         info!(target: TAG, "Restarting adb daemon");
-        match process::Command::new("adb")
+        match process::Command::new(crate::get_adb_path())
             .args(&["start-server"])
             .status()
         {

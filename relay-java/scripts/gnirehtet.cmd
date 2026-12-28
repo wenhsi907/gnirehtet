@@ -1,1 +1,1 @@
-@java -jar gnirehtet.jar %*
+@java -jar "%~dp0gnirehtet.jar" %*

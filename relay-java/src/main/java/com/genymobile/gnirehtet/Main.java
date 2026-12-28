@@ -20,7 +20,10 @@ import com.genymobile.gnirehtet.relay.CommandExecutionException;
 import com.genymobile.gnirehtet.relay.Log;
 import com.genymobile.gnirehtet.relay.Relay;
 
+import java.io.File;
 import java.io.IOException;
+import java.net.BindException;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -34,20 +37,30 @@ public final class Main {
     private static final String NL = System.lineSeparator();
     private static final String CLIENT_PACKAGE = "com.github.wenhsi907.gnirehtet";
     private static final String CLIENT_ACTIVITY = CLIENT_PACKAGE + "/com.genymobile.gnirehtet.GnirehtetActivity";
-    private static final String REQUIRED_APK_VERSION_CODE = "10";
+    private static final String REQUIRED_APK_VERSION_CODE = "11";
 
     private Main() {
         // not instantiable
     }
 
-    private static String getAdbPath() {
+    static String getAdbPath() {
         String adb = System.getenv("ADB");
         return adb != null ? adb : "adb";
     }
 
-    private static String getApkPath() {
-        String apk = System.getenv("GNIREHTET_APK");
-        return apk != null ? apk : "gnirehtet.apk";
+    private static String getApkPath() throws IOException {
+        String override = System.getenv("GNIREHTET_APK");
+        File apk;
+        try {
+            File jar = new File(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            apk = override != null ? new File(override) : new File(jar.getCanonicalFile().getParentFile(), "gnirehtet.apk");
+        } catch (URISyntaxException e) {
+            throw new IOException("Cannot locate gnirehtet.jar", e);
+        }
+        if (!apk.isFile()) {
+            throw new IOException("Missing APK at " + apk + ". Set GNIREHTET_APK or extract the full archive.");
+        }
+        return apk.getAbsolutePath();
     }
 
     enum Command {
@@ -89,7 +102,8 @@ public final class Main {
             }
         },
         RUN("run", CommandLineArguments.PARAM_SERIAL | CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES
-                | CommandLineArguments.PARAM_PORT) {
+                | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
                 return "Enable reverse tethering for exactly one device:\n"
@@ -101,10 +115,11 @@ public final class Main {
 
             @Override
             void execute(CommandLineArguments args) throws Exception {
-                cmdRun(args.getSerial(), args.getDnsServers(), args.getRoutes(), args.getPort());
+                cmdRun(args);
             }
         },
-        AUTORUN("autorun", CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES | CommandLineArguments.PARAM_PORT) {
+        AUTORUN("autorun", CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
                 return "Enable reverse tethering for all devices:\n"
@@ -114,11 +129,12 @@ public final class Main {
 
             @Override
             void execute(CommandLineArguments args) throws Exception {
-                cmdAutorun(args.getDnsServers(), args.getRoutes(), args.getPort());
+                cmdAutorun(args);
             }
         },
         START("start", CommandLineArguments.PARAM_SERIAL | CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES
-                | CommandLineArguments.PARAM_PORT) {
+                | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
                 return "Start a client on the Android device and exit.\n"
@@ -137,10 +153,11 @@ public final class Main {
 
             @Override
             void execute(CommandLineArguments args) throws Exception {
-                cmdStart(args.getSerial(), args.getDnsServers(), args.getRoutes(), args.getPort());
+                cmdStart(args.getSerial(), args);
             }
         },
-        AUTOSTART("autostart", CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES | CommandLineArguments.PARAM_PORT) {
+        AUTOSTART("autostart", CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
                 return "Listen for device connexions and start a client on every detected\n"
@@ -151,7 +168,7 @@ public final class Main {
 
             @Override
             void execute(CommandLineArguments args) throws Exception {
-                cmdAutostart(args.getDnsServers(), args.getRoutes(), args.getPort());
+                cmdAutostart(args);
             }
         },
         STOP("stop", CommandLineArguments.PARAM_SERIAL) {
@@ -168,7 +185,8 @@ public final class Main {
             }
         },
         RESTART("restart", CommandLineArguments.PARAM_SERIAL | CommandLineArguments.PARAM_DNS_SERVER | CommandLineArguments.PARAM_ROUTES
-                | CommandLineArguments.PARAM_PORT) {
+                | CommandLineArguments.PARAM_PORT
+                | CommandLineArguments.PARAM_STOP_ON_DISCONNECT) {
             @Override
             String getDescription() {
                 return "Stop then start.";
@@ -176,7 +194,8 @@ public final class Main {
 
             @Override
             void execute(CommandLineArguments args) throws Exception {
-                cmdRestart(args.getSerial(), args.getDnsServers(), args.getRoutes(), args.getPort());
+                cmdStop(args.getSerial());
+                cmdStart(args.getSerial(), args);
             }
         },
         TUNNEL("tunnel", CommandLineArguments.PARAM_SERIAL | CommandLineArguments.PARAM_PORT) {
@@ -229,16 +248,39 @@ public final class Main {
     }
 
     private static void cmdReinstall(String serial) throws InterruptedException, IOException, CommandExecutionException {
+        getApkPath(); // Check the replacement before uninstalling.
         cmdUninstall(serial);
         cmdInstall(serial);
     }
 
-    private static void cmdRun(String serial, String dnsServers, String routes, int port) throws IOException {
-        // start in parallel so that the relay server is ready when the client connects
-        asyncStart(serial, dnsServers, routes, port);
+    private static Relay bindRelay(int port) throws IOException {
+        try {
+            return new Relay(port);
+        } catch (BindException e) {
+            throw new IOException("Cannot bind port " + port
+                    + ". Use start for your existing relay or choose another port with -p.", e);
+        }
+    }
 
+    private static String selectedSerial(CommandLineArguments args) throws IOException, InterruptedException {
+        if (args.getSerial() != null) {
+            return args.getSerial();
+        }
+        Process process = new ProcessBuilder(getAdbPath(), "get-serialno").redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try (Scanner scanner = new Scanner(process.getInputStream())) {
+            String serial = scanner.hasNext() ? scanner.next() : "";
+            if (serial.isEmpty() || "unknown".equals(serial) || scanner.hasNext() || process.waitFor() != 0) {
+                throw new IOException("Connect one authorized device or specify a serial for run.");
+            }
+            return serial;
+        }
+    }
+
+    private static void cmdRun(CommandLineArguments args) throws Exception {
+        Relay relay = bindRelay(args.getPort());
+        String serial = selectedSerial(args);
+        cmdStart(serial, args);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            // executed on Ctrl+C
             try {
                 cmdStop(serial);
             } catch (Exception e) {
@@ -246,24 +288,37 @@ public final class Main {
             }
         }));
 
-        cmdRelay(port);
+        AdbMonitor monitor = new AdbMonitor(device -> {
+            if (serial.equals(device)) {
+                try {
+                    Log.i(TAG, "Restoring tunnel for " + serial);
+                    cmdStart(serial, args);
+                } catch (Exception e) {
+                    Log.e(TAG, "Cannot restore tunnel", e);
+                }
+            }
+        });
+        monitor.markConnected(serial);
+        Thread watcher = new Thread(monitor::monitor, "adb-reconnect");
+        watcher.setDaemon(true);
+        watcher.start();
+        relay.run();
     }
 
-    private static void cmdAutorun(final String dnsServers, final String routes, int port) throws IOException {
-        new Thread(() -> {
-            try {
-                cmdAutostart(dnsServers, routes, port);
-            } catch (Exception e) {
-                Log.e(TAG, "Cannot auto start clients", e);
-            }
-        }).start();
-
-        cmdRelay(port);
+    private static void cmdAutorun(CommandLineArguments args) throws IOException {
+        Relay relay = bindRelay(args.getPort());
+        Thread watcher = new Thread(() -> cmdAutostart(args), "adb-autostart");
+        watcher.setDaemon(true);
+        watcher.start();
+        relay.run();
     }
 
     @SuppressWarnings("checkstyle:MagicNumber")
-    private static void cmdStart(String serial, String dnsServers, String routes, int port) throws InterruptedException, IOException,
+    private static void cmdStart(String serial, CommandLineArguments args) throws InterruptedException, IOException,
             CommandExecutionException {
+        String dnsServers = args.getDnsServers();
+        String routes = args.getRoutes();
+        int port = args.getPort();
         if (mustInstallClient(serial)) {
             cmdInstall(serial);
             // wait a bit after the app is installed so that intent actions are correctly registered
@@ -282,13 +337,20 @@ public final class Main {
         if (routes != null) {
             Collections.addAll(cmd, "--esa", "routes", routes);
         }
+        if (args.shouldStopOnDisconnect()) {
+            Collections.addAll(cmd, "--ez", "stopOnDisconnect", "true");
+        }
         execAdb(serial, cmd);
     }
 
-    private static void cmdAutostart(final String dnsServers, final String routes, int port) {
-        AdbMonitor adbMonitor = new AdbMonitor((serial) -> {
-            asyncStart(serial, dnsServers, routes, port);
-        });
+    private static void cmdAutostart(CommandLineArguments args) {
+        AdbMonitor adbMonitor = new AdbMonitor(serial -> new Thread(() -> {
+            try {
+                cmdStart(serial, args);
+            } catch (Exception e) {
+                Log.e(TAG, "Cannot start client", e);
+            }
+        }).start());
         adbMonitor.monitor();
     }
 
@@ -298,29 +360,13 @@ public final class Main {
                 CLIENT_ACTIVITY);
     }
 
-    private static void cmdRestart(String serial, String dnsServers, String routes, int port) throws InterruptedException, IOException,
-            CommandExecutionException {
-        cmdStop(serial);
-        cmdStart(serial, dnsServers, routes, port);
-    }
-
     private static void cmdTunnel(String serial, int port) throws InterruptedException, IOException, CommandExecutionException {
         execAdb(serial, "reverse", "localabstract:gnirehtet", "tcp:" + port);
     }
 
     private static void cmdRelay(int port) throws IOException {
         Log.i(TAG, "Starting relay server on port " + port + "...");
-        new Relay(port).run();
-    }
-
-    private static void asyncStart(String serial, String dnsServers, String routes, int port) {
-        new Thread(() -> {
-            try {
-                cmdStart(serial, dnsServers, routes, port);
-            } catch (Exception e) {
-                Log.e(TAG, "Cannot start client", e);
-            }
-        }).start();
+        bindRelay(port).run();
     }
 
     private static void execAdb(String serial, String... adbArgs) throws InterruptedException, IOException, CommandExecutionException {
@@ -358,16 +404,16 @@ public final class Main {
         Log.i(TAG, "Checking gnirehtet client...");
         List<String> command = createAdbCommand(serial, "shell", "dumpsys", "package", CLIENT_PACKAGE);
         Log.d(TAG, "Execute: " + command);
-        Process process = new ProcessBuilder(command).start();
-        try {
-            Scanner scanner = new Scanner(process.getInputStream());
+        Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        boolean install = true;
+        try (Scanner scanner = new Scanner(process.getInputStream())) {
             // read the versionCode of the installed package
             Pattern pattern = Pattern.compile("^    versionCode=(\\p{Digit}+).*");
             while (scanner.hasNextLine()) {
                 Matcher matcher = pattern.matcher(scanner.nextLine());
                 if (matcher.matches()) {
                     String installedVersionCode = matcher.group(1);
-                    return !REQUIRED_APK_VERSION_CODE.equals(installedVersionCode);
+                    install = !REQUIRED_APK_VERSION_CODE.equals(installedVersionCode);
                 }
             }
         } finally {
@@ -377,7 +423,7 @@ public final class Main {
                 throw new CommandExecutionException(command, exitCode);
             }
         }
-        return true;
+        return install;
     }
 
 
@@ -414,6 +460,10 @@ public final class Main {
         if ((command.acceptedParameters & CommandLineArguments.PARAM_ROUTES) != 0) {
             builder.append(" [-r ROUTE[,ROUTE2,...]]");
         }
+        if ((command.acceptedParameters & CommandLineArguments.PARAM_STOP_ON_DISCONNECT) != 0) {
+            builder.append(" [--stop-on-disconnect]").append(NL);
+            builder.append("      --stop-on-disconnect releases the VPN after 12 seconds offline.");
+        }
         builder.append(NL);
         String[] descLines = command.getDescription().split("\n");
         for (String descLine : descLines) {
@@ -445,6 +495,7 @@ public final class Main {
                 } catch (IllegalArgumentException e) {
                     Log.e(TAG, e.getMessage());
                     printCommandUsage(command);
+                    System.exit(2);
                     return;
                 }
 

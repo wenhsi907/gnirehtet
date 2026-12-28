@@ -29,6 +29,8 @@ use crate::adb_monitor::AdbMonitor;
 use crate::cli_args::CommandLineArguments;
 use crate::execution_error::{Cmd, CommandExecutionError, ProcessIoError, ProcessStatusError};
 use std::env;
+use std::io;
+use std::path::PathBuf;
 use std::process::{self, exit};
 use std::thread;
 use std::time::Duration;
@@ -37,7 +39,7 @@ const TAG: &str = "Main";
 const CLIENT_PACKAGE: &str = "com.github.wenhsi907.gnirehtet";
 const CLIENT_ACTIVITY: &str =
     "com.github.wenhsi907.gnirehtet/com.genymobile.gnirehtet.GnirehtetActivity";
-const REQUIRED_APK_VERSION_CODE: &str = "10";
+const REQUIRED_APK_VERSION_CODE: &str = "11";
 
 #[inline]
 fn get_adb_path() -> String {
@@ -48,13 +50,25 @@ fn get_adb_path() -> String {
     }
 }
 
-#[inline]
-fn get_apk_path() -> String {
-    if let Some(env_adb) = std::env::var_os("GNIREHTET_APK") {
-        env_adb.into_string().expect("invalid GNIREHTET_APK value")
-    } else {
-        "gnirehtet.apk".to_string()
+fn get_apk_path() -> io::Result<String> {
+    let path = match env::var_os("GNIREHTET_APK") {
+        Some(path) => PathBuf::from(path),
+        None => env::current_exe()?
+            .canonicalize()?
+            .with_file_name("gnirehtet.apk"),
+    };
+    if !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "Missing APK at {}. Set GNIREHTET_APK or extract the full archive.",
+                path.display()
+            ),
+        ));
     }
+    path.into_os_string()
+        .into_string()
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Invalid APK path"))
 }
 
 const COMMANDS: &[&dyn Command] = &[
@@ -158,6 +172,7 @@ impl Command for RunCommand {
             | cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
     fn description(&self) -> &'static str {
@@ -169,12 +184,7 @@ impl Command for RunCommand {
     }
 
     fn execute(&self, args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
-        cmd_run(
-            args.serial(),
-            args.dns_servers(),
-            args.routes(),
-            args.port(),
-        )
+        cmd_run(args)
     }
 }
 
@@ -184,7 +194,10 @@ impl Command for AutorunCommand {
     }
 
     fn accepted_parameters(&self) -> u8 {
-        cli_args::PARAM_DNS_SERVERS | cli_args::PARAM_ROUTES | cli_args::PARAM_PORT
+        cli_args::PARAM_DNS_SERVERS
+            | cli_args::PARAM_ROUTES
+            | cli_args::PARAM_PORT
+            | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
     fn description(&self) -> &'static str {
@@ -194,7 +207,7 @@ impl Command for AutorunCommand {
     }
 
     fn execute(&self, args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
-        cmd_autorun(args.dns_servers(), args.routes(), args.port())
+        cmd_autorun(args)
     }
 }
 
@@ -208,6 +221,7 @@ impl Command for StartCommand {
             | cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
     fn description(&self) -> &'static str {
@@ -226,12 +240,7 @@ impl Command for StartCommand {
     }
 
     fn execute(&self, args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
-        cmd_start(
-            args.serial(),
-            args.dns_servers(),
-            args.routes(),
-            args.port(),
-        )
+        cmd_start(args.serial(), args)
     }
 }
 
@@ -241,7 +250,10 @@ impl Command for AutostartCommand {
     }
 
     fn accepted_parameters(&self) -> u8 {
-        cli_args::PARAM_DNS_SERVERS | cli_args::PARAM_ROUTES | cli_args::PARAM_PORT
+        cli_args::PARAM_DNS_SERVERS
+            | cli_args::PARAM_ROUTES
+            | cli_args::PARAM_PORT
+            | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
     fn description(&self) -> &'static str {
@@ -252,7 +264,7 @@ impl Command for AutostartCommand {
     }
 
     fn execute(&self, args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
-        cmd_autostart(args.dns_servers(), args.routes(), args.port())
+        cmd_autostart(args)
     }
 }
 
@@ -286,6 +298,7 @@ impl Command for RestartCommand {
             | cli_args::PARAM_DNS_SERVERS
             | cli_args::PARAM_ROUTES
             | cli_args::PARAM_PORT
+            | cli_args::PARAM_STOP_ON_DISCONNECT
     }
 
     fn description(&self) -> &'static str {
@@ -294,13 +307,7 @@ impl Command for RestartCommand {
 
     fn execute(&self, args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
         cmd_stop(args.serial())?;
-        cmd_start(
-            args.serial(),
-            args.dns_servers(),
-            args.routes(),
-            args.port(),
-        )?;
-        Ok(())
+        cmd_start(args.serial(), args)
     }
 }
 
@@ -346,7 +353,7 @@ impl Command for RelayCommand {
 
 fn cmd_install(serial: Option<&str>) -> Result<(), CommandExecutionError> {
     info!(target: TAG, "Installing gnirehtet client...");
-    exec_adb(serial, vec!["install".into(), "-r".into(), get_apk_path()])
+    exec_adb(serial, vec!["install".into(), "-r".into(), get_apk_path()?])
 }
 
 fn cmd_uninstall(serial: Option<&str>) -> Result<(), CommandExecutionError> {
@@ -355,61 +362,90 @@ fn cmd_uninstall(serial: Option<&str>) -> Result<(), CommandExecutionError> {
 }
 
 fn cmd_reinstall(serial: Option<&str>) -> Result<(), CommandExecutionError> {
+    get_apk_path()?; // Check the replacement before uninstalling.
     cmd_uninstall(serial)?;
     cmd_install(serial)?;
     Ok(())
 }
 
-fn cmd_run(
-    serial: Option<&str>,
-    dns_servers: Option<&str>,
-    routes: Option<&str>,
-    port: u16,
-) -> Result<(), CommandExecutionError> {
-    // start in parallel so that the relay server is ready when the client connects
-    async_start(serial, dns_servers, routes, port);
+fn bind_relay(port: u16) -> io::Result<relaylib::Relay> {
+    relaylib::Relay::bind(port).map_err(|err| {
+        if err.kind() == io::ErrorKind::AddrInUse {
+            io::Error::new(err.kind(), format!(
+                "Port {} is in use. Use start for your existing relay or choose another port with -p.", port))
+        } else {
+            err
+        }
+    })
+}
 
-    let ctrlc_serial = serial.map(String::from);
+fn selected_serial(args: &CommandLineArguments) -> Result<String, CommandExecutionError> {
+    if let Some(serial) = args.serial() {
+        return Ok(serial.to_owned());
+    }
+    let output = process::Command::new(get_adb_path())
+        .arg("get-serialno")
+        .output()?;
+    let serial = String::from_utf8_lossy(&output.stdout);
+    let serial = serial.trim();
+    if !output.status.success() || serial == "unknown" || serial.split_whitespace().count() != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Connect one authorized device or specify a serial for run.",
+        )
+        .into());
+    }
+    Ok(serial.to_owned())
+}
+
+fn cmd_run(args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
+    let mut relay = bind_relay(args.port())?;
+    let serial = selected_serial(args)?;
+    cmd_start(Some(&serial), args)?;
+
+    let stop_serial = serial.clone();
+    let target = serial.clone();
+    let options = args.clone();
+    thread::spawn(move || {
+        let mut monitor = AdbMonitor::new(Box::new(move |device: &str| {
+            if device == target {
+                info!(target: TAG, "Restoring tunnel for {}", device);
+                if let Err(err) = cmd_start(Some(device), &options) {
+                    error!(target: TAG, "Cannot restore tunnel: {}", err);
+                }
+            }
+        }));
+        // The first track-devices snapshot includes the client we just started.
+        monitor.mark_connected(&serial);
+        monitor.monitor();
+    });
+
     ctrlc::set_handler(move || {
-        info!(target: TAG, "Interrupted");
-
-        let serial = ctrlc_serial.as_ref().map(String::as_ref);
-        if let Err(err) = cmd_stop(serial) {
+        if let Err(err) = cmd_stop(Some(&stop_serial)) {
             error!(target: TAG, "Cannot stop client: {}", err);
         }
-
         exit(0);
     })
     .expect("Error setting Ctrl-C handler");
-
-    cmd_relay(port)
+    relay.run()?;
+    Ok(())
 }
 
-fn cmd_autorun(
-    dns_servers: Option<&str>,
-    routes: Option<&str>,
-    port: u16,
-) -> Result<(), CommandExecutionError> {
-    {
-        let autostart_dns_servers = dns_servers.map(String::from);
-        let autostart_routes = routes.map(String::from);
-        thread::spawn(move || {
-            let dns_servers = autostart_dns_servers.as_ref().map(String::as_ref);
-            let routes = autostart_routes.as_ref().map(String::as_ref);
-            if let Err(err) = cmd_autostart(dns_servers, routes, port) {
-                error!(target: TAG, "Cannot auto start clients: {}", err);
-            }
-        });
-    }
-
-    cmd_relay(port)
+fn cmd_autorun(args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
+    let mut relay = bind_relay(args.port())?;
+    let options = args.clone();
+    thread::spawn(move || {
+        if let Err(err) = cmd_autostart(&options) {
+            error!(target: TAG, "Cannot auto start clients: {}", err);
+        }
+    });
+    relay.run()?;
+    Ok(())
 }
 
 fn cmd_start(
     serial: Option<&str>,
-    dns_servers: Option<&str>,
-    routes: Option<&str>,
-    port: u16,
+    args: &CommandLineArguments,
 ) -> Result<(), CommandExecutionError> {
     if must_install_client(serial)? {
         cmd_install(serial)?;
@@ -419,7 +455,7 @@ fn cmd_start(
     }
 
     info!(target: TAG, "Starting client...");
-    cmd_tunnel(serial, port)?;
+    cmd_tunnel(serial, args.port())?;
 
     let mut adb_args = vec![
         "shell",
@@ -430,28 +466,30 @@ fn cmd_start(
         "-n",
         CLIENT_ACTIVITY,
     ];
-    if let Some(dns_servers) = dns_servers {
+    if let Some(dns_servers) = args.dns_servers() {
         adb_args.append(&mut vec!["--esa", "dnsServers", dns_servers]);
     }
-    if let Some(routes) = routes {
+    if let Some(routes) = args.routes() {
         adb_args.append(&mut vec!["--esa", "routes", routes]);
+    }
+    if args.stop_on_disconnect {
+        adb_args.extend_from_slice(&["--ez", "stopOnDisconnect", "true"]);
     }
     exec_adb(serial, adb_args)
 }
 
-fn cmd_autostart(
-    dns_servers: Option<&str>,
-    routes: Option<&str>,
-    port: u16,
-) -> Result<(), CommandExecutionError> {
-    let start_dns_servers = dns_servers.map(String::from);
-    let start_routes = routes.map(String::from);
-    let mut adb_monitor = AdbMonitor::new(Box::new(move |serial: &str| {
-        let dns_servers = start_dns_servers.as_ref().map(String::as_ref);
-        let routes = start_routes.as_ref().map(String::as_ref);
-        async_start(Some(serial), dns_servers, routes, port)
+fn cmd_autostart(args: &CommandLineArguments) -> Result<(), CommandExecutionError> {
+    let options = args.clone();
+    let mut monitor = AdbMonitor::new(Box::new(move |device: &str| {
+        let serial = device.to_owned();
+        let options = options.clone();
+        thread::spawn(move || {
+            if let Err(err) = cmd_start(Some(&serial), &options) {
+                error!(target: TAG, "Cannot start client: {}", err);
+            }
+        });
     }));
-    adb_monitor.monitor();
+    monitor.monitor();
     Ok(())
 }
 
@@ -484,22 +522,8 @@ fn cmd_tunnel(serial: Option<&str>, port: u16) -> Result<(), CommandExecutionErr
 
 fn cmd_relay(port: u16) -> Result<(), CommandExecutionError> {
     info!(target: TAG, "Starting relay server on port {}...", port);
-    relaylib::relay(port)?;
+    bind_relay(port)?.run()?;
     Ok(())
-}
-
-fn async_start(serial: Option<&str>, dns_servers: Option<&str>, routes: Option<&str>, port: u16) {
-    let start_serial = serial.map(String::from);
-    let start_dns_servers = dns_servers.map(String::from);
-    let start_routes = routes.map(String::from);
-    thread::spawn(move || {
-        let serial = start_serial.as_ref().map(String::as_ref);
-        let dns_servers = start_dns_servers.as_ref().map(String::as_ref);
-        let routes = start_routes.as_ref().map(String::as_ref);
-        if let Err(err) = cmd_start(serial, dns_servers, routes, port) {
-            error!(target: TAG, "Cannot start client: {}", err);
-        }
-    });
 }
 
 fn create_adb_args<S: Into<String>>(serial: Option<&str>, args: Vec<S>) -> Vec<String> {
@@ -605,7 +629,13 @@ fn append_command_usage(msg: &mut String, command: &dyn Command) {
     if (accepted_parameters & cli_args::PARAM_ROUTES) != 0 {
         msg.push_str(" [-r ROUTE[,ROUTE2,...]]");
     }
+    if accepted_parameters & cli_args::PARAM_STOP_ON_DISCONNECT != 0 {
+        msg.push_str(" [--stop-on-disconnect]");
+    }
     msg.push('\n');
+    if accepted_parameters & cli_args::PARAM_STOP_ON_DISCONNECT != 0 {
+        msg.push_str("      --stop-on-disconnect releases the VPN after 12 seconds offline.\n");
+    }
     for desc_line in command.description().split('\n') {
         msg.push_str("      ");
         msg.push_str(desc_line);

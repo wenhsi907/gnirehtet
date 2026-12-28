@@ -48,7 +48,8 @@ public class GnirehtetService extends VpnService {
     private static final int MTU = 0x4000;
 
     private final Notifier notifier = new Notifier(this);
-    private final Handler handler = new RelayTunnelConnectionStateHandler(this);
+    // Each session gets its own handler so an old worker cannot stop a new VPN.
+    private RelayTunnelConnectionStateHandler handler;
 
     private ParcelFileDescriptor vpnInterface = null;
     private Forwarder forwarder;
@@ -93,7 +94,13 @@ public class GnirehtetService extends VpnService {
                 startVpn(config);
             }
         } else if (ACTION_CLOSE_VPN.equals(action)) {
+            if (!isRunning() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // STOP may itself have started a foreground service.
+                notifier.start();
+                notifier.stop();
+            }
             close();
+            stopSelf(startId);
         }
         return START_NOT_STICKY;
     }
@@ -105,7 +112,11 @@ public class GnirehtetService extends VpnService {
     private void startVpn(VpnConfiguration config) {
         notifier.start();
         if (setupVpn(config)) {
+            handler = new RelayTunnelConnectionStateHandler(this, config.shouldStopOnDisconnect());
             startForwarding();
+        } else {
+            notifier.stop();
+            stopSelf();
         }
     }
 
@@ -180,6 +191,9 @@ public class GnirehtetService extends VpnService {
         Network[] networks = cm.getAllNetworks();
         for (Network network : networks) {
             LinkProperties linkProperties = cm.getLinkProperties(network);
+            if (linkProperties == null) {
+                continue;
+            }
             List<LinkAddress> addresses = linkProperties.getLinkAddresses();
             for (LinkAddress addr : addresses) {
                 if (addr.getAddress().equals(VPN_ADDRESS)) {
@@ -201,41 +215,65 @@ public class GnirehtetService extends VpnService {
             return;
         }
 
+        handler.removeCallbacksAndMessages(null);
+        handler = null;
         notifier.stop();
 
         try {
             forwarder.stop();
             forwarder = null;
             vpnInterface.close();
-            vpnInterface = null;
         } catch (IOException e) {
             Log.w(TAG, "Cannot close VPN file descriptor", e);
+        } finally {
+            vpnInterface = null;
         }
     }
 
+
+    @Override
+    public void onDestroy() {
+        close();
+        super.onDestroy();
+    }
 
     private static final class RelayTunnelConnectionStateHandler extends Handler {
 
         private final GnirehtetService vpnService;
 
-        private RelayTunnelConnectionStateHandler(GnirehtetService vpnService) {
+        private static final int MSG_STOP = 2;
+        // Allow two 5-second reconnect attempts before releasing the VPN.
+        private static final long GRACE_MS = 12000;
+        private final boolean stopOnDisconnect;
+
+        private RelayTunnelConnectionStateHandler(GnirehtetService vpnService, boolean stopOnDisconnect) {
             this.vpnService = vpnService;
+            this.stopOnDisconnect = stopOnDisconnect;
         }
 
         @Override
         public void handleMessage(Message message) {
-            if (!vpnService.isRunning()) {
+            if (vpnService.handler != this || !vpnService.isRunning()) {
                 // if the VPN is not running anymore, ignore obsolete events
                 return;
             }
             switch (message.what) {
                 case RelayTunnelListener.MSG_RELAY_TUNNEL_CONNECTED:
                     Log.d(TAG, "Relay tunnel connected");
+                    removeMessages(MSG_STOP);
                     vpnService.notifier.setFailure(false);
                     break;
                 case RelayTunnelListener.MSG_RELAY_TUNNEL_DISCONNECTED:
                     Log.d(TAG, "Relay tunnel disconnected");
                     vpnService.notifier.setFailure(true);
+                    if (stopOnDisconnect && !hasMessages(MSG_STOP)) {
+                        sendEmptyMessageDelayed(MSG_STOP, GRACE_MS);
+                    }
+                    break;
+                case MSG_STOP:
+                    Log.i(TAG, "Relay disconnected for 12 seconds, stopping VPN");
+                    vpnService.close();
+                    vpnService.stopSelf();
                     break;
                 default:
             }

@@ -27,6 +27,7 @@ public class VpnConfiguration implements Parcelable {
     private final InetAddress[] dnsServers;
     private final CIDR[] routes;
     private final boolean inheritNetwork;
+    private final boolean stopOnDisconnect;
 
     public VpnConfiguration() {
         this(new InetAddress[0], new CIDR[0], false);
@@ -37,6 +38,11 @@ public class VpnConfiguration implements Parcelable {
     }
 
     public VpnConfiguration(InetAddress[] dnsServers, CIDR[] routes, boolean inheritNetwork) {
+        this(dnsServers, routes, inheritNetwork, false);
+    }
+
+    public VpnConfiguration(InetAddress[] dnsServers, CIDR[] routes, boolean inheritNetwork, boolean stopOnDisconnect) {
+        this.stopOnDisconnect = stopOnDisconnect;
         this.dnsServers = dnsServers;
         this.routes = routes;
         this.inheritNetwork = inheritNetwork;
@@ -54,6 +60,7 @@ public class VpnConfiguration implements Parcelable {
         }
         routes = source.createTypedArray(CIDR.CREATOR);
         inheritNetwork = source.readInt() != 0;
+        stopOnDisconnect = source.readInt() != 0;
     }
 
     public InetAddress[] getDnsServers() {
@@ -62,6 +69,10 @@ public class VpnConfiguration implements Parcelable {
 
     public CIDR[] getRoutes() {
         return routes;
+    }
+
+    public boolean shouldStopOnDisconnect() {
+        return stopOnDisconnect;
     }
 
     public boolean isInheritNetwork() {
@@ -76,6 +87,7 @@ public class VpnConfiguration implements Parcelable {
         }
         dest.writeTypedArray(routes, 0);
         dest.writeInt(inheritNetwork ? 1 : 0);
+        dest.writeInt(stopOnDisconnect ? 1 : 0);
     }
 
     @Override

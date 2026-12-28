@@ -58,14 +58,20 @@ public class AdbMonitor {
         this.callback = callback;
     }
 
+    public void markConnected(String serial) {
+        connectedDevices.add(serial);
+    }
+
     public void monitor() {
         while (true) {
             try {
                 trackDevices();
             } catch (Exception e) {
                 Log.e(TAG, "Failed to monitor adb devices", e);
-                repairAdbDaemon();
             }
+            // Restarting the daemon also drops all reverse mappings.
+            connectedDevices.clear();
+            repairAdbDaemon();
         }
     }
 
@@ -204,7 +210,7 @@ public class AdbMonitor {
     private static boolean startAdbDaemon() {
         Log.i(TAG, "Restarting adb deamon");
         try {
-            Process process = new ProcessBuilder("adb", "start-server")
+            Process process = new ProcessBuilder(Main.getAdbPath(), "start-server")
                     .redirectOutput(ProcessBuilder.Redirect.INHERIT)
                     .redirectError(ProcessBuilder.Redirect.INHERIT).start();
             int exitCode = process.waitFor();

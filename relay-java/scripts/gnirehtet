@@ -1,2 +1,8 @@
 #!/bin/bash
-java -jar gnirehtet.jar "$@"
+set -e
+script=$0
+while [[ -L "$script" ]]; do
+    target=$(readlink "$script")
+    if [[ $target = /* ]]; then script=$target; else script=$(dirname "$script")/$target; fi
+done
+exec java -jar "$(dirname "$script")/gnirehtet.jar" "$@"

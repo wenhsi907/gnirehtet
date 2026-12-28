@@ -25,6 +25,20 @@ public class CommandLineArgumentsTest {
             | CommandLineArguments.PARAM_ROUTES;
 
     @Test
+    public void testDisconnectFlag() {
+        int mask = ACCEPT_ALL | CommandLineArguments.PARAM_STOP_ON_DISCONNECT;
+        Assert.assertFalse(CommandLineArguments.parse(mask).shouldStopOnDisconnect());
+        CommandLineArguments args = CommandLineArguments.parse(mask, "--stop-on-disconnect", "abc");
+        Assert.assertTrue(args.shouldStopOnDisconnect());
+        Assert.assertEquals("abc", args.getSerial());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testDisconnectFlagRejectedForOtherCommands() {
+        CommandLineArguments.parse(ACCEPT_ALL, "--stop-on-disconnect");
+    }
+
+    @Test
     public void testNoArgs() {
         CommandLineArguments args = CommandLineArguments.parse(ACCEPT_ALL);
         Assert.assertNull(args.getSerial());

@@ -20,9 +20,13 @@ pub const PARAM_DNS_SERVERS: u8 = 1 << 1;
 pub const PARAM_ROUTES: u8 = 1 << 2;
 pub const PARAM_PORT: u8 = 1 << 3;
 
+pub const PARAM_STOP_ON_DISCONNECT: u8 = 1 << 4;
+
 pub const DEFAULT_PORT: u16 = 31416;
 
+#[derive(Clone)]
 pub struct CommandLineArguments {
+    pub stop_on_disconnect: bool,
     serial: Option<String>,
     dns_servers: Option<String>,
     routes: Option<String>,
@@ -32,6 +36,7 @@ pub struct CommandLineArguments {
 impl CommandLineArguments {
     // simple String as errors is sufficient, we never need to inspect them
     pub fn parse<S: Into<String>>(accepted_parameters: u8, args: Vec<S>) -> Result<Self, String> {
+        let mut stop_on_disconnect = false;
         let mut serial = None;
         let mut dns_servers = None;
         let mut routes = None;
@@ -40,7 +45,12 @@ impl CommandLineArguments {
         let mut iter = args.into_iter();
         while let Some(arg) = iter.next() {
             let arg = arg.into();
-            if (accepted_parameters & PARAM_DNS_SERVERS) != 0 && "-d" == arg {
+            if arg == "--stop-on-disconnect" {
+                if accepted_parameters & PARAM_STOP_ON_DISCONNECT == 0 || stop_on_disconnect {
+                    return Err(String::from("Unexpected or duplicate --stop-on-disconnect"));
+                }
+                stop_on_disconnect = true;
+            } else if (accepted_parameters & PARAM_DNS_SERVERS) != 0 && "-d" == arg {
                 if dns_servers.is_some() {
                     return Err(String::from("DNS servers already set"));
                 }
@@ -63,7 +73,10 @@ impl CommandLineArguments {
                     return Err(String::from("Port already set"));
                 }
                 if let Some(value) = iter.next() {
-                    port = value.into().parse().unwrap();
+                    port = value
+                        .into()
+                        .parse()
+                        .map_err(|_| String::from("Invalid port"))?;
                     if port == 0 {
                         return Err(String::from("Invalid port: 0"));
                     }
@@ -80,6 +93,7 @@ impl CommandLineArguments {
             port = DEFAULT_PORT;
         }
         Ok(Self {
+            stop_on_disconnect,
             serial,
             dns_servers,
             routes,
@@ -109,6 +123,22 @@ mod tests {
     use super::*;
 
     const ACCEPT_ALL: u8 = PARAM_SERIAL | PARAM_DNS_SERVERS | PARAM_ROUTES;
+
+    #[test]
+    fn disconnect_option_is_explicit() {
+        let mask = ACCEPT_ALL | PARAM_STOP_ON_DISCONNECT;
+        let flag = "--stop-on-disconnect";
+        assert!(
+            !CommandLineArguments::parse(mask, vec!["abc"])
+                .unwrap()
+                .stop_on_disconnect
+        );
+        let args = CommandLineArguments::parse(mask, vec![flag, "abc"]).unwrap();
+        assert!(args.stop_on_disconnect);
+        assert_eq!(args.serial(), Some("abc"));
+        assert!(CommandLineArguments::parse(mask, vec![flag, flag]).is_err());
+        assert!(CommandLineArguments::parse(ACCEPT_ALL, vec![flag]).is_err());
+    }
 
     #[test]
     fn test_no_args() {

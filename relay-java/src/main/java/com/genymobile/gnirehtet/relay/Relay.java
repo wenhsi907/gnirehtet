@@ -27,18 +27,20 @@ public class Relay {
 
     private static final int CLEANING_INTERVAL = 60 * 1000;
 
-    private final int port;
+    private final Selector selector;
+    private final TunnelServer tunnelServer;
 
-    public Relay(int port) {
-        this.port = port;
+    public Relay(int port) throws IOException {
+        selector = Selector.open();
+        try {
+            tunnelServer = new TunnelServer(port, selector);
+        } catch (IOException e) {
+            selector.close();
+            throw e;
+        }
     }
 
     public void run() throws IOException {
-        Selector selector = Selector.open();
-
-        // will register the socket on the selector
-        TunnelServer tunnelServer = new TunnelServer(port, selector);
-
         Log.i(TAG, "Relay server started");
 
         long nextCleaningDeadline = System.currentTimeMillis() + UDPConnection.IDLE_TIMEOUT;

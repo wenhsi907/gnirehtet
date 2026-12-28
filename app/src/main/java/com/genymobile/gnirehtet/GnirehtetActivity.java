@@ -25,6 +25,8 @@ public class GnirehtetActivity extends Activity {
     public static final String EXTRA_ROUTES = "routes";
     public static final String EXTRA_INHERIT_NETWORK = "inheritNetwork";
 
+    public static final String EXTRA_STOP_ON_DISCONNECT = "stopOnDisconnect";
+
     private static final int VPN_REQUEST_CODE = 0;
 
     private VpnConfiguration requestedConfig;
@@ -61,7 +63,8 @@ public class GnirehtetActivity extends Activity {
             routes = new String[0];
         }
         boolean inheritNetwork = intent.getBooleanExtra(EXTRA_INHERIT_NETWORK, false);
-        return new VpnConfiguration(Net.toInetAddresses(dnsServers), Net.toCIDRs(routes), inheritNetwork);
+        boolean stopOnDisconnect = intent.getBooleanExtra(EXTRA_STOP_ON_DISCONNECT, false);
+        return new VpnConfiguration(Net.toInetAddresses(dnsServers), Net.toCIDRs(routes), inheritNetwork, stopOnDisconnect);
     }
 
     private boolean startGnirehtet(VpnConfiguration config) {
